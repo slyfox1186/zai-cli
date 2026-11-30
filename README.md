@@ -19,10 +19,9 @@ You’ll need Bash, CMake 3.30 or newer, GCC with C++26 support (`g++` and libst
 git clone https://github.com/slyfox1186/zai-cli.git
 cd zai-cli
 ./build.sh
-cmake --install build/gcc --prefix "$HOME/.local"
 ```
 
-Run `~/.local/bin/zai-cli --version` to verify the installation. With `~/.local/bin` on your `PATH`, you can run `zai-cli` from any directory. You can also run the build directly as `./build/gcc/zai-cli`.
+`./build.sh` builds with GCC using the available CPU count (`nproc`) and installs the executable to `$HOME/.local/bin/zai-cli`. Run `zai-cli --version` from any directory to verify it. If `$HOME/.local/bin` is missing from your `PATH`, the script prints the shell commands to add it.
 
 ## Set up your key and ask your first question
 

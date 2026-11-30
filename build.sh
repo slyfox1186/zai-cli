@@ -10,4 +10,13 @@ for deps in ../openrouter-cli/build/release-*/_deps; do
     fi
 done
 cmake -S . -B build/gcc "${options[@]}" "$@" -DCMAKE_CXX_COMPILER=g++
-cmake --build build/gcc --parallel 1
+cmake --build build/gcc --parallel "$(nproc)"
+cmake --install build/gcc --prefix "${HOME:?}/.local"
+
+if [[ ":${PATH:-}:" != *":$HOME/.local/bin:"* ]]; then
+    cat <<'SHELL'
+To use zai-cli in this shell, run:
+  PATH="$HOME/.local/bin:$PATH"
+  export PATH
+SHELL
+fi
