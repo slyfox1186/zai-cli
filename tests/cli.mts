@@ -311,6 +311,26 @@ try {
     for (const option of [["--json"],["--no-sample"],["--temperature","0"],["--top-p","0.5"]])
         assert.match((await check([...option,"show","glm-5.4"],2)).err,/question options/);
     assert.equal(requests.length,beforeInvalid);
+
+    const legal="glm-5.3-flashx-legal";
+    const futureFlash="glm-5.4-flash";
+    await check(["show",legal],4);
+    await writeFile(catalogFile,JSON.stringify({
+        source:"models_api",checked:"2026-11-28T01:02:03Z",ids:[legal,futureFlash],
+    }),{mode:0o600});
+    await check(["show",legal],4);
+    assert.match((await check(["show",futureFlash])).out,/Listed in last authenticated catalog: yes/);
+    const preferred=["glm-5.4","glm-5.3","glm-5.3-flash","glm-5.3-flashx",futureFlash];
+    catalogBody={data:[legal,...preferred].map(id=>({id}))};
+    const refreshed=await check(["find","--refresh"]);
+    const listed=refreshed.out.trim().split("\n");
+    assert.ok(!listed.includes(legal));
+    for (const id of preferred)
+        assert.ok(listed.includes(id),id);
+    await check(["-m",legal,"reject"],4);
+    assert.equal(requests.length,beforeInvalid);
+    await check(["-m",futureFlash,"hello"]);
+    assert.equal(requests.at(-1)?.model,futureFlash);
     console.log("CLI checks passed: authentication, catalog, aliases, attachments, wire format, sessions, failures, groups, interruption, ledger and private files.");
 } finally {
     server.closeAllConnections();

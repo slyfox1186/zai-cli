@@ -15,7 +15,6 @@ const std::vector<Model> published = {{"glm-5.4", "1M", 1.4, .26, 4.4, true, fal
                                       {"glm-5.3", "1M", 1.4, .26, 4.4},
                                       {"glm-5.3-flash", "1M", .15, .03, .50},
                                       {"glm-5.3-flashx", "1M", .37, .075, 1.25},
-                                      {"glm-5.3-flashx-legal", "1M", .37, .075, 1.25},
                                       {"glm-5.2", "1M", 1.4, .26, 4.4},
                                       {"glm-5.1", "200K", 1.4, .26, 4.4},
                                       {"glm-5", "200K", 1, .2, 3.2},
@@ -62,6 +61,8 @@ Result<CatalogSnapshot> load_models(const std::filesystem::path& state) {
         if (!item.is_string() || !valid_session_name(item.get<std::string>()))
             return fail(Exit::config, "invalid ID in catalog.json");
         auto id = item.get<std::string>();
+        if (id == "glm-5.3-flashx-legal")
+            continue;
         auto it = std::ranges::find(models, id, &Model::id);
         if (it == models.end())
             models.push_back({id, "unknown", 0, 0, 0, false, true, std::nullopt, "unknown"});

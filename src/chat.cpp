@@ -120,8 +120,7 @@ Result<std::string> chat_body(std::string_view model, std::span<const Message> m
     if (options.no_sample)
         body["do_sample"] = false;
     const bool glm54_or_glm53 = model == "glm-5.4" || model == "glm-5.3" ||
-                               model == "glm-5.3-flash" || model == "glm-5.3-flashx" ||
-                               model == "glm-5.3-flashx-legal";
+                               model == "glm-5.3-flash" || model == "glm-5.3-flashx";
     if (options.json_output) {
         if (!glm54_or_glm53)
             return fail(Exit::usage, "--json requires GLM-5.4 or a GLM-5.3 series model");
