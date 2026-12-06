@@ -227,4 +227,9 @@ Result<void> Session::commit(const Message& user, const Message& assistant) {
     return {};
 }
 
+void Session::retain_group_rounds(std::size_t rounds) {
+    data_.history.resize(2 * rounds);
+    exists_ = rounds > 0;
+}
+
 } // namespace zaicli

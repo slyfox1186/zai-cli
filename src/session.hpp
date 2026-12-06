@@ -35,6 +35,9 @@ public:
     // For a new session: pins model, system prompt and a fresh uuid. Exit::usage if it exists.
     Result<void> create(const std::string& model_id, const std::string& system_prompt);
 
+    // Discard uncommitted entries from the in-memory view of a grouped session.
+    void retain_group_rounds(std::size_t rounds);
+
     // Appends one completed exchange and atomically rewrites the session file.
     Result<void> commit(const Message& user, const Message& assistant);
 

@@ -34,19 +34,19 @@ Result<Groups> update_groups(const std::filesystem::path& state_dir,
 
 // ----- group sessions (group-sessions/NAME.json) ------------------------------------------
 
-// The marker that a group conversation named `name` has started: which group owns it and the
-// concrete models its first round asked. It is written before any member is asked and never
-// changed, so a later round can insist on the same group, those models, and their history.
+// The group marker pins membership and commits a round once every member has saved it.
 struct GroupMarker {
     std::string group;
     std::vector<std::string> models;
+    std::optional<std::size_t> rounds; // Absent in legacy markers.
+    std::string started;
 };
 
 // Nothing when no marker exists; Exit::config when the marker is malformed.
 Result<std::optional<GroupMarker>> read_group_marker(const std::filesystem::path& state_dir,
                                                      std::string_view name);
 Result<void> mark_group_session(const std::filesystem::path& state_dir, std::string_view name,
-                                const std::vector<std::string>& model_ids, std::string_view group);
+                                const GroupMarker& marker, std::size_t rounds);
 
 } // namespace zaicli
 

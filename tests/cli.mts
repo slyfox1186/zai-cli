@@ -42,7 +42,7 @@ const server = createServer(async (req,res) => {
     const body:Chat = JSON.parse(raw);
     requests.push(body);
     const question=body.messages.at(-1)?.content;
-    if (question==="deny") {
+    if (question==="deny" || (question==="partial group" && body.model==="glm-5.4")) {
         res.writeHead(401,{"Content-Type":"application/json"});
         res.end(JSON.stringify({error:{code:"1001",message:"unauthorized"}}));
         return;
@@ -331,6 +331,44 @@ try {
     assert.equal(requests.length,beforeInvalid);
     await check(["-m",futureFlash,"hello"]);
     assert.equal(requests.at(-1)?.model,futureFlash);
+
+    await check(["group","add","recovery","glm-5.4,glm-5.3-flash"]);
+    const groupArgs=["-g","recovery","--session","recovery"];
+    const markerPath=join(state,"group-sessions","recovery.json");
+    const groupMarker=async()=>JSON.parse(await readFile(markerPath,"utf8"));
+    const prompts=(request:Chat)=>request.messages.filter(message=>message.role==="user")
+        .map(message=>message.content);
+    await check([...groupArgs,"partial group"],5);
+    await check([...groupArgs,"first completed"]);
+    assert.deepEqual(requests.slice(-2).map(prompts),[["first completed"],["first completed"]]);
+    assert.equal((await groupMarker()).rounds,1);
+    await check([...groupArgs,"partial group"],5);
+    assert.equal((await groupMarker()).rounds,1);
+    await check([...groupArgs,"second completed"]);
+    const completed=["first completed","second completed"];
+    assert.deepEqual(requests.slice(-2).map(prompts),[completed,completed]);
+    assert.equal((await groupMarker()).rounds,2);
+
+    const legacyMarker=await groupMarker();
+    delete legacyMarker.rounds;
+    await writeFile(markerPath,JSON.stringify(legacyMarker));
+    const legacyMember=join(state,"group-histories","recovery","recovery","sessions","glm-5.3-flash.json");
+    const legacyHistory=JSON.parse(await readFile(legacyMember,"utf8"));
+    legacyHistory.history.push({role:"user",content:"legacy partial"},{role:"assistant",content:"legacy answer"});
+    await writeFile(legacyMember,JSON.stringify(legacyHistory));
+    await check([...groupArgs,"recovered legacy"]);
+    const recovered=[...completed,"recovered legacy"];
+    assert.deepEqual(requests.slice(-2).map(prompts),[recovered,recovered]);
+    assert.equal((await groupMarker()).rounds,3);
+    const beforeRefusal=requests.length;
+    await check(["group","remove","recovery","glm-5.4"]);
+    const changed=await check([...groupArgs,"reject changed membership"],3);
+    assert.match(changed.err,/membership changed/);
+    await check(["group","add","recovery","glm-5.4"]);
+    await rm(legacyMember);
+    const missing=await check([...groupArgs,"reject missing history"],3);
+    assert.match(missing.err,/missing committed history/);
+    assert.equal(requests.length,beforeRefusal);
     console.log("CLI checks passed: authentication, catalog, aliases, attachments, wire format, sessions, failures, groups, interruption, ledger and private files.");
 } finally {
     server.closeAllConnections();

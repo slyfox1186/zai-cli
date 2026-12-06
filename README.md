@@ -115,6 +115,8 @@ zai-cli -g reviewers -f proposal.md -- 'Which assumption should I verify first, 
 
 Each answer is labeled with the model that produced it. Use `group list` to see saved groups and `group remove reviewers` to delete one. With `--session NAME`, each member keeps its own conversation history.
 
+A group session advances after every member finishes successfully and its answer is saved. After a partial failure, you can use the same session name. Each model resumes from the last completed group round. Answers and usage from the failed round remain on disk. Older group sessions resume from the initial sequence of user turns shared by all members.
+
 ## Costs, privacy and troubleshooting
 
 - **What leaves your machine.** A question sends its prompt, attached text, system instructions and applicable session history to Z.AI. Choose files you’re comfortable sharing. The CLI keeps answers and session history as private plaintext under `$XDG_STATE_HOME/zai-cli` (normally `~/.local/state/zai-cli`), with mode 0700 directories and 0600 files. GLM-5.4 named sessions can retain provider reasoning for follow-ups. Reasoning stays out of the visible answer.

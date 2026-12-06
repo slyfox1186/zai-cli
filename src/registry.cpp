@@ -10,6 +10,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -169,18 +170,28 @@ Result<std::optional<GroupMarker>> read_group_marker(const fs::path& state_dir,
     auto models = document.is_object() && document.contains("models")
                       ? string_list(document.at("models"))
                       : std::nullopt;
+    const auto rounds = document.is_object() ? document.find("rounds") : document.end();
     if (!document.is_object() || group == document.end() || !group->is_string() ||
-        group->get_ref<const std::string&>().empty() || !models.has_value()) {
+        group->get_ref<const std::string&>().empty() || !models.has_value() ||
+        (rounds != document.end() &&
+         (!rounds->is_number_unsigned() ||
+          !std::in_range<std::size_t>(rounds->get<std::uint64_t>())))) {
         return fail(Exit::config,
                     std::format("group session marker {} is corrupt; start a new session name",
                                 file.string()));
     }
-    return std::optional<GroupMarker>{
-        GroupMarker{.group = group->get<std::string>(), .models = std::move(*models)}};
+    return std::optional<GroupMarker>{GroupMarker{
+        .group = group->get<std::string>(),
+        .models = std::move(*models),
+        .rounds = rounds == document.end() ? std::nullopt
+                                           : std::optional{rounds->get<std::size_t>()},
+        .started = document.contains("started") && document.at("started").is_string()
+                       ? document.at("started").get<std::string>()
+                       : std::string{}}};
 }
 
 Result<void> mark_group_session(const fs::path& state_dir, std::string_view name,
-                                const std::vector<std::string>& model_ids, std::string_view group) {
+                                const GroupMarker& marker, std::size_t rounds) {
     if (!valid_session_name(name)) {
         return fail(Exit::usage, "invalid session name; use 1 to 64 letters, digits, '.', '_' or "
                                  "'-'");
@@ -189,8 +200,9 @@ Result<void> mark_group_session(const fs::path& state_dir, std::string_view name
     if (const auto made = ensure_private_dir(dir); !made) {
         return std::unexpected(made.error());
     }
-    const json marker{{"group", group}, {"models", model_ids}, {"started", utc_now_iso()}};
-    return atomic_write(dir / (std::string(name) + ".json"), encode(marker));
+    const json record{{"group", marker.group}, {"models", marker.models},
+                      {"started", marker.started}, {"rounds", rounds}};
+    return atomic_write(dir / (std::string(name) + ".json"), encode(record));
 }
 
 } // namespace zaicli

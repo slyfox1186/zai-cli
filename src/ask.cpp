@@ -44,6 +44,29 @@ struct Attempt {
     posix::Descriptor answer;
 };
 
+std::size_t group_rounds(const std::vector<Attempt>& calls, const GroupMarker& marker) {
+    const auto& first = calls.front().session->data();
+    auto rounds = first.history.size() / 2;
+    for (const auto& call : calls)
+        rounds = std::min(rounds, call.session->data().history.size() / 2);
+    if (marker.rounds && *marker.rounds > rounds)
+        throw Error{Exit::refused, "group session is missing committed history"};
+    rounds = marker.rounds.value_or(rounds);
+    for (std::size_t turn = 0; turn < rounds; ++turn) {
+        const bool shared = std::ranges::all_of(calls, [&](const Attempt& call) {
+            const auto& data = call.session->data();
+            return data.system_prompt == first.system_prompt &&
+                   data.history[2 * turn].content == first.history[2 * turn].content;
+        });
+        if (!shared) {
+            if (marker.rounds)
+                throw Error{Exit::refused, "group session has conflicting committed history"};
+            return turn;
+        }
+    }
+    return rounds;
+}
+
 std::string user_turn(const Ask& opts) {
     std::string query = opts.query == "-" ? checked(read_input(input_limit, false)) : opts.query;
     if (query.find_first_not_of(" \t\r\n") == std::string::npos || query.size() > input_limit)
@@ -190,6 +213,8 @@ int ask(const Ask& opts, const fs::path& state, std::string_view url) {
         marker = checked(read_group_marker(state, opts.session));
         if (marker && marker->group != opts.group)
             throw Error{Exit::usage, "session belongs to a different group"};
+        if (marker && !std::ranges::is_permutation(marker->models, members))
+            throw Error{Exit::refused, "group membership changed; use a new session name"};
         if (grouped && checked(file_present(state / "sessions" / (opts.session + ".json"))))
             throw Error{Exit::usage, "session already belongs to a single model"};
     }
@@ -202,17 +227,11 @@ int ask(const Ask& opts, const fs::path& state, std::string_view url) {
         auto name = member;
         if (!opts.session.empty()) {
             session.emplace(checked(Session::open(session_root, grouped ? member : opts.session)));
-            if (grouped && ((marker && (!std::ranges::contains(marker->models, member) ||
-                                        !session->exists())) ||
-                            (!marker && session->exists())))
+            if (grouped && !marker && session->exists())
                 throw Error{Exit::refused,
                             "group history differs from its first round; use a new session"};
-            if (session->exists()) {
-                if (!opts.role.empty() || !opts.system.empty())
-                    throw Error{Exit::usage, "session instructions are fixed"};
-                if (name.empty())
-                    name = session->data().model_id;
-            }
+            if (session->exists() && name.empty())
+                name = session->data().model_id;
         }
         const bool stored_id = grouped || (session && session->exists() && opts.model.empty());
         auto* model = checked(stored_id ? resolve_id(name) : resolve_model(name, aliases));
@@ -221,6 +240,19 @@ int ask(const Ask& opts, const fs::path& state, std::string_view url) {
         ids.emplace_back(model->id);
         if (session && session->exists() && session->data().model_id != model->id)
             throw Error{Exit::usage, "session model is fixed"};
+        calls.push_back({model, std::move(session), {}, random_hex(16), {}, posix::Descriptor{}});
+    }
+    if (grouped && !opts.session.empty() && !marker)
+        marker = GroupMarker{.group = opts.group, .models = std::move(ids),
+                             .rounds = std::nullopt, .started = utc_now_iso()};
+    const auto rounds = marker ? group_rounds(calls, *marker) : 0;
+    for (auto& call : calls) {
+        auto& session = call.session;
+        const auto* model = call.model;
+        if (marker)
+            session->retain_group_rounds(rounds);
+        if (session && session->exists() && (!opts.role.empty() || !opts.system.empty()))
+            throw Error{Exit::usage, "session instructions are fixed"};
         if (session && !session->exists())
             checked(session->create(std::string(model->id), system));
         std::vector<Message> messages;
@@ -242,19 +274,18 @@ int ask(const Ask& opts, const fs::path& state, std::string_view url) {
         auto chat = opts.chat;
         if (!chat.max_tokens)
             chat.max_tokens = model->output_budget;
-        const auto body = checked(chat_body(model->id, messages, chat));
-        calls.push_back({model, std::move(session), body, random_hex(16), {}, posix::Descriptor{}});
+        call.body = checked(chat_body(model->id, messages, chat));
     }
     checked(ensure_private_dir(state / "locks"));
     checked(ensure_private_dir(state / "answers"));
     checked(prepare_user_agent());
     auto key = checked(active_key(state));
+    if (marker && !marker->rounds)
+        checked(mark_group_session(state, opts.session, *marker, rounds));
     for (auto& call : calls) {
         call.answer_path = state / "answers" / (call.id + ".md");
         call.answer = posix::Descriptor{checked(create_exclusive(call.answer_path))};
     }
-    if (grouped && !opts.session.empty() && !marker)
-        checked(mark_group_session(state, opts.session, ids, opts.group));
     std::mutex output;
     std::vector<std::future<int>> jobs;
     for (auto& call : calls) {
@@ -269,8 +300,17 @@ int ask(const Ask& opts, const fs::path& state, std::string_view url) {
     int exit_code = 0;
     for (auto& job : jobs) {
         int code = job.get();
-        if (!exit_code || code == static_cast<int>(Exit::interrupted))
+        if (!exit_code || code == static_cast<int>(Exit::interrupted) ||
+            (code == static_cast<int>(Exit::persist) &&
+             exit_code != static_cast<int>(Exit::interrupted)))
             exit_code = code;
+    }
+    if (marker && exit_code == 0) {
+        auto saved = mark_group_session(state, opts.session, *marker, rounds + 1);
+        if (!saved)
+            throw Error{Exit::persist, saved.error().message};
+    } else if (marker) {
+        std::cerr << "zai-cli: group session did not advance\n";
     }
     return exit_code;
 }
