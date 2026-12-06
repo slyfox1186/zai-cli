@@ -171,7 +171,15 @@ int run(int argc, char** argv, std::string_view url, std::string_view catalog_ur
     app.add_option("-s,--system-prompt", options.system, "System instructions or @FILE");
     app.add_option("--role", options.role, "plain or review")
         ->check(CLI::IsMember({"plain", "review"}));
-    app.add_option("-e,--effort", options.effort, "Model-specific reasoning effort");
+    app.add_option("-e,--effort", options.chat.effort, "Model-specific reasoning effort");
+    auto* temperature =
+        app.add_option("--temperature", options.chat.temperature, "Sampling temperature (0 to 1)");
+    auto* top_p = app.add_option("--top-p", options.chat.top_p, "Nucleus sampling (0.01 to 1)");
+    app.add_flag("--no-sample", options.chat.no_sample, "Disable sampling")
+        ->excludes(temperature)
+        ->excludes(top_p);
+    app.add_flag("--json", options.chat.json_output, "Return a validated JSON object")
+        ->excludes("--group");
     long long max_tokens = default_output;
     auto* budget = app.add_option("--max-output-tokens", max_tokens,
                                   "Output budget including reasoning (default depends on model)")
@@ -212,7 +220,9 @@ int run(int argc, char** argv, std::string_view url, std::string_view catalog_ur
     if (!app.get_subcommands().empty() &&
         (!options.query.empty() || !options.model.empty() || !options.session.empty() ||
          !options.group.empty() || !options.files.empty() || !options.system.empty() ||
-         !options.role.empty() || !options.effort.empty() || budget->count()))
+         !options.role.empty() || !options.chat.effort.empty() || options.chat.temperature ||
+         options.chat.top_p || options.chat.no_sample || options.chat.json_output ||
+         budget->count()))
         throw Error{Exit::usage, "question options cannot be combined with a subcommand"};
     checked(ensure_private_dir(state));
     if (refresh)
@@ -240,10 +250,12 @@ int run(int argc, char** argv, std::string_view url, std::string_view catalog_ur
             if (snapshot.authenticated)
                 std::cout << "Listed in last authenticated catalog: " << (m->listed ? "yes" : "no")
                           << '\n';
+            std::cout << "Default output budget: "
+                      << (m->output_budget ? std::to_string(*m->output_budget) : "provider default")
+                      << '\n';
             if (m->has_price)
-                std::cout << std::format("Default output budget: {}\nUSD per "
-                                         "million tokens: input {}, cached {}, output {}\n",
-                                         default_output, m->input, m->cached, m->output);
+                std::cout << std::format("USD per million tokens: input {}, cached {}, output {}\n",
+                                         m->input, m->cached, m->output);
             else
                 std::cout << "Standard API price: unknown\n";
             std::cout << "Price source checked " << catalog_date << ": " << pricing_url << '\n';
@@ -310,7 +322,7 @@ int run(int argc, char** argv, std::string_view url, std::string_view catalog_ur
     if (!options.group.empty() && !valid_session_name(options.group))
         throw Error{Exit::usage, "invalid group name"};
     if (budget->count())
-        options.max_tokens = max_tokens;
+        options.chat.max_tokens = max_tokens;
     return ask(options, state, url);
 }
 } // namespace

@@ -20,7 +20,7 @@ struct Model {
     std::string_view max_output = "128K";
 };
 
-inline constexpr std::string_view catalog_date = "2026-11-29";
+inline constexpr std::string_view catalog_date = "2026-12-05";
 inline constexpr std::string_view pricing_url = "https://docs.z.ai/guides/overview/pricing";
 inline constexpr long long output_limit = 131072;
 inline constexpr long long default_output = 64000;

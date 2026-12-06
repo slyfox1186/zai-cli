@@ -89,7 +89,7 @@ Result<void> prepare_user_agent() {
 }
 
 Result<std::string> chat_body(std::string_view model, std::span<const Message> messages,
-                              std::string_view effort, std::optional<long long> max_tokens) {
+                              const ChatOptions& options) {
     using nlohmann::json;
     if (model.empty() || messages.empty()) {
         return fail(Exit::usage, "a model and a message are required");
@@ -101,24 +101,43 @@ Result<std::string> chat_body(std::string_view model, std::span<const Message> m
             item["reasoning_content"] = *message.reasoning;
         body["messages"].push_back(std::move(item));
     }
-    if (max_tokens) {
-        if (*max_tokens <= 0) {
+    if (options.max_tokens) {
+        if (*options.max_tokens <= 0) {
             return fail(Exit::usage, "--max-output-tokens must be positive");
         }
-        body["max_tokens"] = *max_tokens;
+        body["max_tokens"] = *options.max_tokens;
     }
+    if (const auto temperature = options.temperature) {
+        if (!(*temperature >= 0.0 && *temperature <= 1.0))
+            return fail(Exit::usage, "--temperature must be between 0 and 1");
+        body["temperature"] = *temperature;
+    }
+    if (const auto top_p = options.top_p) {
+        if (!(*top_p >= 0.01 && *top_p <= 1.0))
+            return fail(Exit::usage, "--top-p must be between 0.01 and 1");
+        body["top_p"] = *top_p;
+    }
+    if (options.no_sample)
+        body["do_sample"] = false;
+    const bool glm54_or_glm53 = model == "glm-5.4" || model == "glm-5.3" ||
+                               model == "glm-5.3-flash" || model == "glm-5.3-flashx" ||
+                               model == "glm-5.3-flashx-legal";
+    if (options.json_output) {
+        if (!glm54_or_glm53)
+            return fail(Exit::usage, "--json requires GLM-5.4 or a GLM-5.3 series model");
+        body["response_format"] = {{"type", "json_object"}};
+    }
+    const auto& effort = options.effort;
     if (!effort.empty()) {
         constexpr std::array<std::string_view, 7> levels{"none", "minimal", "low", "medium",
                                                          "high", "xhigh",   "max"};
         if (!std::ranges::contains(levels, effort)) {
             return fail(Exit::usage, "unknown reasoning effort");
         }
-        const bool glm53 = model == "glm-5.3" || model == "glm-5.3-flash" ||
-                           model == "glm-5.3-flashx" || model == "glm-5.3-flashx-legal";
-        if (glm53 && effort != "low" && effort != "high" && effort != "max") {
-            return fail(Exit::usage, "GLM-5.3 supports low, high and max effort");
+        if (glm54_or_glm53 && effort != "low" && effort != "high" && effort != "max") {
+            return fail(Exit::usage, std::string(model) + " supports low, high and max effort");
         }
-        if (model == "glm-5.2" || glm53) {
+        if (model == "glm-5.2" || glm54_or_glm53) {
             body["thinking"] = {{"type", "enabled"}};
             body["reasoning_effort"] = effort;
         } else if (effort == "none" && (model == "glm-5.1" || model == "glm-5" ||

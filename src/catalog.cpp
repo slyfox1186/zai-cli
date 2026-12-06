@@ -11,7 +11,7 @@
 
 namespace zaicli {
 namespace {
-const std::vector<Model> published = {{"glm-5.4", "1M", 0, 0, 0, false, false, std::nullopt},
+const std::vector<Model> published = {{"glm-5.4", "1M", 1.4, .26, 4.4, true, false, std::nullopt},
                                       {"glm-5.3", "1M", 1.4, .26, 4.4},
                                       {"glm-5.3-flash", "1M", .15, .03, .50},
                                       {"glm-5.3-flashx", "1M", .37, .075, 1.25},

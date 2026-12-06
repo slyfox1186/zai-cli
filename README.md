@@ -85,6 +85,15 @@ zai-cli -m glm-5.3-flash --role review -f src/chat.cpp -f src/sse.cpp -- \
 
 Put `--` after the last filename so the CLI reads the next argument as your question. Repeat `-f` for each file or use a quoted glob such as `-f 'src/*.hpp'`. The CLI sends text with paths and line numbers. Each attachment can be up to 1 MiB, and the combined messages, including session history, can be up to 4 MiB. Use `-s @FILE` to load your own system instructions.
 
+### Save a JSON object for a script
+
+```bash
+zai-cli -m glm-5.4 --json -f meeting-notes.md -- \
+  'Return one JSON object with an action_items array. Give each item a task and an owner.' > actions.json
+```
+
+`--json` requests JSON mode on GLM-5.4 and the GLM-5.3 series. Describe the fields your script expects in the prompt. The CLI writes a response to stdout after it verifies that the completed answer is a JSON object. If validation fails, stdout stays empty and the saved answer is available at the path printed to stderr. Use `--json` with a single model. [Z.AI API contract and verification](ZAI_API.md)
+
 ## Models, aliases and groups
 
 | Command | What it does |
@@ -112,7 +121,7 @@ Each answer is labeled with the model that produced it. Use `group list` to see 
 - **What a request cost.** Run `zai-cli spend --since today`, or use `7d`, `30d` or `all`. Estimates use reported token counts and the CLI’s price snapshot. Missing data appears as unknown. A damaged JSON line produces partial totals and exit 7. For actual charges, check your account. [Z.AI billing](https://z.ai/manage-apikey/billing) · [Published prices](https://docs.z.ai/guides/overview/pricing)
 - **A listed model refuses a question.** The catalog establishes what Z.AI lists for your key. The completion endpoint decides whether that key can run a model. HTTP 403 with code `1220` means access was denied. HTTP 429 with code `1113` means insufficient balance or no applicable resource package. Check the key type and the specific error before retrying. [Z.AI error reference](https://docs.z.ai/api-reference/api-code) · [How Z.AI keys are billed](https://docs.z.ai/devpack/notice/api-key-management)
 - **An answer stops early.** Partial text is kept separately. Only completed answers advance a session. The CLI never automatically repeats a completion. Check the saved answer and spending record before sending another request.
-- **Model-specific options.** `-e` requests a supported reasoning effort. `--max-output-tokens N` sets a budget that includes reasoning. For GLM-5.4 the default request omits both fields; explicit `max_tokens` acceptance is unverified. Unsupported effort settings fail locally. [GLM-5.4 API contract](ZAI_API.md)
+- **Reasoning and sampling.** GLM-5.4 and the GLM-5.3 series accept `-e low`, `-e high` and `-e max`. Use `--max-output-tokens N` to set a budget that includes reasoning. Set `--temperature` (0 to 1) or `--top-p` (0.01 to 1) to adjust sampling. `--no-sample` disables sampling and cannot be combined with either setting. Omit these sampling flags to use the provider defaults. [Z.AI Chat Completion reference](https://docs.z.ai/api-reference/llm/chat-completion)
 
 Use `zai-cli --help` or a subcommand such as `zai-cli group add --help` for syntax. Use `--` before a question beginning with a dash or matching a command name. Terminal help uses color; set `NO_COLOR=1` for plain text or `CLICOLOR_FORCE=1` for a color-aware pager.
 
@@ -130,7 +139,7 @@ Use `zai-cli --help` or a subcommand such as `zai-cli group add --help` for synt
 | 6 | Incomplete answer |
 | 7 | Configuration or local state error |
 | 8 | Interrupted |
-| 9 | Durable storage could not be confirmed after the request. Inspect saved data before retrying. |
+| 9 | Could not write the answer to stdout or confirm durable storage. Inspect saved data before retrying. |
 
 </details>
 

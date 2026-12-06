@@ -1,15 +1,15 @@
 #pragma once
 
-#include "common.hpp"
+#include "chat.hpp"
 #include <filesystem>
 #include <vector>
 
 namespace zaicli {
 
 struct Ask {
-    std::string model, group, session, query, system, role, effort;
+    std::string model, group, session, query, system, role;
     std::vector<std::string> files;
-    std::optional<long long> max_tokens;
+    ChatOptions chat;
 };
 template <class T> T checked(Result<T> result) {
     if (!result)

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createServer} from "node:http";
 import {once} from "node:events";
-import {mkdtemp, mkdir, writeFile, readFile, stat, readdir, rm} from "node:fs/promises";
+import {mkdtemp, mkdir, writeFile, readFile, stat, readdir, rm, open} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 
@@ -12,7 +12,8 @@ const state = join(root, "zai-cli");
 const env = {...process.env, USER_AGENT: process.env.USER_AGENT || navigator.userAgent, ZAI_API_KEY:"", XDG_STATE_HOME: root, PATH: root + ":" + process.env.PATH,
     NO_PROXY:"127.0.0.1", no_proxy: "127.0.0.1"};
 type Chat = {model:string, messages:{role:string,content:string}[], stream:boolean,
-    max_tokens:number, reasoning_effort?:string, thinking?:{type:string}};
+    max_tokens:number, reasoning_effort?:string, thinking?:{type:string},
+    response_format?:{type:string}, temperature?:number, top_p?:number, do_sample?:boolean};
 const requests:Chat[] = [];
 let catalogBody: unknown = {data: [{id:"glm-5.4"}, {id:"glm-4.5"}, {id:"glm-4.5-air"}, {id:"glm-5.4"}]};
 let catalogStatus = 200;
@@ -49,7 +50,7 @@ const server = createServer(async (req,res) => {
     res.writeHead(200,{"Content-Type":"text/event-stream"});
     const event = (data:unknown) => res.write("data: "+JSON.stringify(data)+"\r\n\r\n");
     event({model:question==="wrong model" ? "different" : body.model,choices:[{delta:{reasoning_content:"private reasoning"}}]});
-    event({choices:[{delta:{content:"Visible text."}}]});
+    event({choices:[{delta:{content:question==="Return a JSON object." ? '{"ok":true}' : "Visible text."}}]});
     if (question==="hold") { held?.(); return; }
     if (question==="truncated") {res.end(); return;}
     event({model:body.model,choices:[{delta:{},finish_reason:"stop"}],
@@ -225,8 +226,8 @@ try {
     await check(["-g","old-pair","reject"],4);
     await check(["group","remove","old-pair","glm-4.5"]);
     await check(["remove","old"]);
-    const unsupported=await check(["-m","glm-5.4","-e","high","reject"],2);
-    assert.match(unsupported.err,/omit --effort/);
+    const unsupported=await check(["-m","glm-5.4","-e","medium","reject"],2);
+    assert.match(unsupported.err,/low, high and max/);
     assert.equal(requests.length,postsBeforeStale);
 
     catalogBody={data:[]};
@@ -244,12 +245,72 @@ try {
     const wrong=await check(["--session","new54","wrong model"],5);
     assert.equal(wrong.out,"");
     assert.equal(JSON.parse(await readFile(join(state,"sessions/new54.json"),"utf8")).history.length,4);
-    assert.match((await check(["spend"])).out,/unknown cost: 9/);
+    assert.match((await check(["spend"])).out,/Calls: 15 \(unknown cost: 5\)/);
     await writeFile(catalogFile,"corrupt");
     await check(["list"]);
     await check(["models","remove","flash"]);
     await check(["group","list"]);
     await check(["group","remove","old-pair"]);
+
+    // Standard chat options.
+    await check(["find","--refresh"]);
+    assert.match((await check(["show","glm-5.4"])).out,/Default output budget: provider default/);
+    const priced=await check(["-m","glm-5.4","-e","high","--max-output-tokens","128","hello"]);
+    assert.equal(requests.at(-1)?.reasoning_effort,"high");
+    assert.deepEqual(requests.at(-1)?.thinking,{type:"enabled"});
+    assert.equal(requests.at(-1)?.max_tokens,128);
+    assert.match(priced.err,/estimated cost \$0\.000066/);
+    const structured=await check(["-m","glm-5.4","--session","json-test","--json",
+        "--temperature","0","--top-p","0.01","Return a JSON object."]);
+    assert.equal(structured.out,'{"ok":true}');
+    assert.deepEqual(requests.at(-1)?.response_format,{type:"json_object"});
+    assert.equal(requests.at(-1)?.temperature,0);
+    assert.equal(requests.at(-1)?.top_p,0.01);
+    const jsonSession=join(state,"sessions/json-test.json");
+    const validJsonHistory=await readFile(jsonSession,"utf8");
+    const invalid=await check(["--json","--session","json-test","invalid JSON"],5);
+    assert.equal(invalid.out,"");
+    assert.match(invalid.err,/valid JSON object/);
+    assert.equal(await readFile(jsonSession,"utf8"),validJsonHistory);
+    const records=(await readFile(join(state,"costs.jsonl"),"utf8")).trim().split("\n")
+        .map(line=>JSON.parse(line));
+    const [pending,result]=records.slice(-2);
+    assert.equal(await readFile(pending.answer,"utf8"),"Visible text.");
+    assert.equal((await stat(pending.answer)).mode & 0o777,0o600);
+    assert.equal(result.call_id,pending.call_id);
+    assert.equal(result.status,5);
+    assert.equal(result.prompt_tokens,20);
+    assert.equal(result.cached_tokens,5);
+    assert.equal(result.completion_tokens,10);
+    assert.ok(Math.abs(result.estimated_usd-0.0000663)<1e-12);
+    assert.equal((await check(["-m","glm-5.3-flash","--json","Return a JSON object."])).out,'{"ok":true}');
+    const full=await open("/dev/full","w");
+    try {
+        const child=spawn(binary,["-m","glm-5.4","--json","Return a JSON object."],
+            {cwd:root,env:testEnv,stdio:["ignore",full.fd,"pipe"]});
+        let err="";
+        child.stderr.setEncoding("utf8").on("data",s=>err+=s);
+        const [code]=await once(child,"close");
+        assert.equal(code,9,err);
+        assert.match(err,/could not write answer to standard output/);
+        assert.match(err,/answer file:/);
+    } finally {
+        await full.close();
+    }
+    await check(["-m","glm-5.4","--no-sample","hello"]);
+    assert.equal(requests.at(-1)?.do_sample,false);
+    const beforeInvalid=requests.length;
+    for (const [option,value] of [["--temperature","NaN"],["--temperature","1.01"],["--top-p","0"]]) {
+        const rejected=await check(["-m","glm-5.4",option,value,"hello"],2);
+        assert.match(rejected.err,new RegExp(option));
+    }
+    for (const option of ["--temperature","--top-p"])
+        await check(["-m","glm-5.4","--no-sample",option,"0.5","hello"],2);
+    await check(["-m","glm-4.7","--json","hello"],2);
+    await check(["-g","pair","--json","hello"],2);
+    for (const option of [["--json"],["--no-sample"],["--temperature","0"],["--top-p","0.5"]])
+        assert.match((await check([...option,"show","glm-5.4"],2)).err,/question options/);
+    assert.equal(requests.length,beforeInvalid);
     console.log("CLI checks passed: authentication, catalog, aliases, attachments, wire format, sessions, failures, groups, interruption, ledger and private files.");
 } finally {
     server.closeAllConnections();

@@ -75,7 +75,7 @@ json count(std::optional<long long> value) {
 }
 
 int execute(Attempt& call, const fs::path& state, std::string_view url, const SecretString& key,
-            const std::string& user, bool grouped, std::mutex& output) {
+            const std::string& user, bool grouped, bool json_output, std::mutex& output) {
     if (interrupt_requested())
         return static_cast<int>(Exit::interrupted);
     const auto& model = *call.model;
@@ -93,7 +93,7 @@ int execute(Attempt& call, const fs::path& state, std::string_view url, const Se
     ChatStream stream(model.id, model.id == "glm-5.4" && call.session.has_value());
     bool write_failed = false;
     auto result = post_chat(url, key, call.body, stream, [&](std::string_view piece) {
-        if (!grouped) {
+        if (!grouped && !json_output) {
             std::cout << piece << std::flush;
         }
         while (!piece.empty() && !write_failed) {
@@ -108,6 +108,8 @@ int execute(Attempt& call, const fs::path& state, std::string_view url, const Se
         }
     });
     const auto& outcome = stream.outcome();
+    if (result && json_output && !json::parse(outcome.text, nullptr, false).is_object())
+        result = fail(Exit::api, "Z.AI did not return a valid JSON object");
     auto cost = !outcome.served_model || *outcome.served_model == model.id
                     ? estimate(model, outcome.usage)
                     : std::nullopt;
@@ -137,6 +139,10 @@ int execute(Attempt& call, const fs::path& state, std::string_view url, const Se
     std::lock_guard guard(output);
     if (grouped)
         std::cout << std::format("===== {} =====\n{}\n", model.id, outcome.text) << std::flush;
+    else if (json_output && result)
+        std::cout << outcome.text << std::flush;
+    if (!std::cout)
+        errors.emplace_back("could not write answer to standard output");
     if (!result)
         std::cerr << model.id << ": " << display_metadata(result.error().message) << '\n';
     for (const auto& error : errors)
@@ -233,8 +239,10 @@ int ask(const Ask& opts, const fs::path& state, std::string_view url) {
                                       message.reasoning ? message.reasoning->size() : 0));
         if (bytes > input_limit)
             throw Error{Exit::refused, "messages exceed the 4 MiB input limit"};
-        const auto budget = opts.max_tokens ? opts.max_tokens : model->output_budget;
-        const auto body = checked(chat_body(model->id, messages, opts.effort, budget));
+        auto chat = opts.chat;
+        if (!chat.max_tokens)
+            chat.max_tokens = model->output_budget;
+        const auto body = checked(chat_body(model->id, messages, chat));
         calls.push_back({model, std::move(session), body, random_hex(16), {}, posix::Descriptor{}});
     }
     checked(ensure_private_dir(state / "locks"));
@@ -254,7 +262,8 @@ int ask(const Ask& opts, const fs::path& state, std::string_view url) {
         std::cerr << "zai-cli: asking " << call.model->id << '\n';
         jobs.push_back(
             std::async(grouped ? std::launch::async : std::launch::deferred, [&, attempt = &call] {
-                return execute(*attempt, state, url, key, user, grouped, output);
+                return execute(*attempt, state, url, key, user, grouped, opts.chat.json_output,
+                               output);
             }));
     }
     int exit_code = 0;
