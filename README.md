@@ -16,7 +16,7 @@ The model receives your question and a line-numbered copy of `meeting-notes.md`.
 You’ll need Bash, CMake 3.30 or newer, GCC with C++26 support (`g++` and libstdc++), and development headers for libcurl and OpenSSL. CMake uses installed CLI11 and nlohmann/json headers when available. For each missing library it downloads a checksum-verified upstream release into the build directory (CLI11 2.7.2 or nlohmann/json 3.12.0). The download uses the browser User-Agent from `USER_AGENT`.
 
 ```bash
-git clone https://github.com/slyfox1186/zai-cli.git && cd zai-cli
+git clone https://github.com/slyfox1186/zai-cli.git && cd zai-cli/
 ./build.sh
 ```
 
