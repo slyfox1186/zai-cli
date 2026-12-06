@@ -13,7 +13,7 @@ The model receives your question and a line-numbered copy of `meeting-notes.md`.
 
 ## Install on Linux
 
-You’ll need Bash, CMake 3.30 or newer, GCC with C++26 support (`g++` and libstdc++), and development headers for libcurl, OpenSSL, CLI11 and nlohmann/json. The project has been built with GCC 16.2, CLI11 2.7.2 and nlohmann/json 3.12.0.
+You’ll need Bash, CMake 3.30 or newer, GCC with C++26 support (`g++` and libstdc++), and development headers for libcurl and OpenSSL. CMake uses installed CLI11 and nlohmann/json headers when available. For each missing library it downloads a checksum-verified upstream release into the build directory (CLI11 2.7.2 or nlohmann/json 3.12.0). The download uses the browser User-Agent from `USER_AGENT`.
 
 ```bash
 git clone https://github.com/slyfox1186/zai-cli.git
@@ -154,6 +154,6 @@ From the project directory, use Node.js with native TypeScript support to run th
 node tests/cli.mts
 ```
 
-The tests use a local HTTP server, synthetic responses and a test credential, so they can run without a Z.AI account. If CMake cannot locate installed headers, pass `-DCLI11_INCLUDE_DIR=/path/to/include` and `-DJSON_INCLUDE_DIR=/path/to/include` to `build.sh`. A build beside an existing `openrouter-cli` checkout can reuse its previously downloaded headers.
+The tests use a local HTTP server, synthetic responses and a test credential, so they can run without a Z.AI account. For an offline build with headers in a custom location, pass `-DCLI11_INCLUDE_DIR=/path/to/include` and `-DJSON_INCLUDE_DIR=/path/to/include` to `build.sh`.
 
 [MIT license](LICENSE)
