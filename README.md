@@ -5,11 +5,11 @@ Ask a Z.AI language model a question from a Linux terminal. You can give it a te
 When tomorrow’s handoff is buried in meeting notes, ask for the tasks and owners in one pass.
 
 ```bash
-zai-cli -m glm-5.3-flash -f meeting-notes.md -- \
+zai-cli -m glm-5.4 -f meeting-notes.md -- \
   'What is due tomorrow? List each task with its owner. Flag anything missing an owner.'
 ```
 
-The model receives your question and a line-numbered copy of `meeting-notes.md`. You can ask it to cite the lines behind an answer and check them yourself. Each question goes directly to Z.AI’s standard API and can incur a charge. Use a model enabled for your key; `glm-5.3-flash` is the example used below.
+The model receives your question and a line-numbered copy of `meeting-notes.md`. You can ask it to cite the lines behind an answer and check them yourself. Each question goes directly to Z.AI’s standard API and can incur a charge. Use a model enabled for your key; `glm-5.4` is the example used below.
 
 ## Install on Linux
 
@@ -43,8 +43,8 @@ From the cloned project directory:
 ```bash
 zai-cli status
 zai-cli find --refresh
-zai-cli show glm-5.3-flash
-zai-cli -m glm-5.3-flash -f build.sh -- 'Which C++ compiler does this script select? Quote the line that selects it.'
+zai-cli show glm-5.4
+zai-cli -m glm-5.4 -f build.sh -- 'Which C++ compiler does this script select? Quote the line that selects it.'
 ```
 
 `status` checks that the CLI can read a local credential. `find --refresh` checks the key against Z.AI’s model catalog and saves the model IDs for later. `show MODEL` displays the local model profile, including known limits and prices. Only the final command asks for a completion. The build script passes `-DCMAKE_CXX_COMPILER=g++` to CMake, so you can check the first answer against the source.
@@ -58,7 +58,7 @@ If you prefer to keep a key across shells, run `zai-cli auth set` (also availabl
 Attach the file once and give the conversation a name. These example commands assume you have a file named `handbook.md` in the working directory.
 
 ```bash
-zai-cli -m glm-5.3-flash --session handbook -f handbook.md -- \
+zai-cli -m glm-5.4 --session handbook -f handbook.md -- \
   'What must a new volunteer do before their first shift? Cite the relevant lines.'
 zai-cli --session handbook 'Turn those requirements into a checklist I can print.' > checklist.md
 ```
@@ -68,7 +68,7 @@ The follow-up reuses the original model, instructions and completed turns. Each 
 ### Turn a staged change into a commit subject
 
 ```bash
-git diff --cached | zai-cli -m glm-5.3-flash \
+git diff --cached | zai-cli -m glm-5.4 \
   -s 'Write one commit subject based on the supplied diff. Use the imperative mood.' -- -
 ```
 
@@ -79,7 +79,7 @@ The final `-` reads the diff from standard input. This prints a proposed subject
 From this repository’s root, ask for a review grounded in the actual source:
 
 ```bash
-zai-cli -m glm-5.3-flash --role review -f src/chat.cpp -f src/sse.cpp -- \
+zai-cli -m glm-5.4 --role review -f src/chat.cpp -f src/sse.cpp -- \
   'Review how an interrupted response is handled. Cite file names and line numbers for each finding.'
 ```
 
@@ -102,14 +102,14 @@ zai-cli -m glm-5.4 --json -f meeting-notes.md -- \
 | `zai-cli find --refresh` | Fetches the current model list for your key. A malformed response leaves the previous snapshot intact. |
 | `zai-cli find flash` | Searches locally for matching model IDs. |
 | `zai-cli show glm-5.4` | Shows the profile for one model and, after a refresh, whether your account catalog listed it. |
-| `zai-cli save flash glm-5.3-flash` | Saves a shortcut so you can use `-m flash`. |
+| `zai-cli save flash glm-5.4` | Saves a shortcut so you can use `-m flash`. |
 | `zai-cli list` | Lists saved aliases. An empty result means you haven’t saved any. |
 | `zai-cli remove flash` | Removes that alias. |
 
 To compare answers, save a group once, then ask it a question. A group sends **one potentially billed request per member**. Substitute models you have permission to use.
 
 ```bash
-zai-cli group add reviewers glm-5.3,glm-5.3-flash
+zai-cli group add reviewers glm-5.3,glm-5.4
 zai-cli -g reviewers -f proposal.md -- 'Which assumption should I verify first, and why?'
 ```
 
